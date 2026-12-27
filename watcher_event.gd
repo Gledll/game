@@ -39,10 +39,7 @@ func _process(delta):
 
 	# Как только игрок забежал внутрь ангара — преследование прекращается
 	if indoor_zone and indoor_zone.overlaps_body(player):
-		is_stalking = false
-		visible = false
-		player.set_quest(2, "Ты в безопасности.\nРастопи печь и запрись на ночь", "StovePoint")
-		queue_free()
+		stop_stalking()
 		return
 
 	if not is_visible_phase:
@@ -50,7 +47,7 @@ func _process(delta):
 		if next_spawn_timer <= 0.0:
 			if appearances_count >= max_appearances:
 				is_stalking = false
-				queue_free()
+				stop_stalking()
 				return
 			appear_near_player()
 		return
@@ -150,3 +147,10 @@ func flee_and_reposition(was_shot: bool):
 	is_fleeing = false
 	rotation_degrees.z = 0.0
 	next_spawn_timer = randf_range(6.0, 9.0)
+
+
+func stop_stalking():
+	is_stalking = false
+	is_visible_phase = false
+	is_fleeing = false
+	visible = false

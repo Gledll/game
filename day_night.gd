@@ -40,3 +40,16 @@ func _process(delta):
 		environment.ambient_light_sky_contribution = lerpf(0.25, 0.85, day_amt)
 		if environment.fog_enabled:
 			environment.fog_light_color = Color(0.02, 0.03, 0.05).lerp(Color(0.55, 0.65, 0.75), day_amt)
+
+func begin_dusk():
+	time_of_day = 0.68
+	auto_time = true
+
+func finish_dusk():
+	day_duration_sec = 70.0
+	auto_time = true
+
+func morning():
+	time_of_day = 0.38
+	auto_time = false
+	day_duration_sec = 180.0
