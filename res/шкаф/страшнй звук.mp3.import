@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cg117d0pgr1j4"
+path="res://.godot/imported/страшнй звук.mp3-0aff4509d1175530e5683e395968b370.mp3str"
+
+[deps]
+
+source_file="res://res/шкаф/страшнй звук.mp3"
+dest_files=["res://.godot/imported/страшнй звук.mp3-0aff4509d1175530e5683e395968b370.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
