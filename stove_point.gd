@@ -1,69 +1,68 @@
-extends Area3D
+extends "res://post_point.gd"
 
-var player_in_zone : bool = false
 var is_lit : bool = false
 var night_reached : bool = false
+var fuel := 0.0
+var flicker := 0.0
+var flame := 0.0
+var fire_db := 0.0
 
-@onready var player = get_parent().find_child("Player", true, false)
 @onready var fire_light : OmniLight3D = find_child("FireLight", true, false)
 @onready var fire_sfx : AudioStreamPlayer3D = find_child("FireSound", true, false)
 @onready var env = get_parent().find_child("WorldEnvironment", true, false)
 
 func _ready():
-	body_entered.connect(_on_body_entered)
-	body_exited.connect(_on_body_exited)
-	# Зацикливаем звук огня: как только дорожка доиграла, запускаем заново, пока печь горит
+	super()
 	if fire_sfx:
+		fire_db = fire_sfx.volume_db
 		fire_sfx.finished.connect(func():
-			if is_lit:
+			if is_lit and fire_sfx.stream:
 				fire_sfx.play()
 		)
+	reset_fire()
 
-func _on_body_entered(body):
-	if body == player and not is_lit and player.quest_target == self:
-		player_in_zone = true
-		if player.prompt_label:
-			player.prompt_label.text = "[F] Растопить печь"
-			player.prompt_label.visible = true
-
-func _on_body_exited(body):
-	if body == player:
-		player_in_zone = false
-		if player.prompt_label:
-			player.prompt_label.visible = false
-
-func _unhandled_input(event):
-	if is_lit or not player_in_zone:
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
-		is_lit = true
-		if player.prompt_label:
-			player.prompt_label.visible = false
-			
-		if fire_light:
-			fire_light.visible = true
-		if fire_sfx and fire_sfx.stream:
-			fire_sfx.play()
-			
-		if env and "day_duration_sec" in env:
-			env.day_duration_sec = 70.0
-			env.auto_time = true
-			
-		player.set_quest(1, "Печь горит.\nДождись наступления ночи", "")
-		get_viewport().set_input_as_handled()
-
-func _process(_delta):
-	if not is_lit:
-		return
-		
+func reset_fire():
+	is_lit = false
+	night_reached = false
+	fuel = 0.0
+	flame = 0.0
 	if fire_light:
-		fire_light.light_energy = 2.4 + sin(Time.get_ticks_msec() * 0.015) * 0.35 + randf_range(-0.15, 0.15)
-		
-	# Как только наступила глубокая ночь — фиксируем время, чтобы не наступало утро без сна
-	if not night_reached and env and "time_of_day" in env:
-		var t = env.time_of_day
-		if t >= 0.80 or t <= 0.25:
-			night_reached = true
-			if "auto_time" in env:
-				env.auto_time = false
-			player.set_quest(1, "Стемнело.\nЛожись спать до утра", "BedPoint")
+		fire_light.visible = false
+	if fire_sfx:
+		fire_sfx.stop()
+
+func interact():
+	fuel = minf(90.0, fuel + 48.0)
+	is_lit = true
+	if fire_light:
+		fire_light.visible = true
+	if fire_sfx and fire_sfx.stream and not fire_sfx.playing:
+		fire_sfx.volume_db = fire_db - 22.0
+		fire_sfx.play()
+	player.shift.fire_tended()
+
+func warmth() -> float:
+	if not is_lit:
+		return 0.0
+	var distance := global_position.distance_to(player.global_position)
+	return flame * (1.0 - smoothstep(2.0, 8.0, distance))
+
+func _process(delta):
+	if not is_lit or not player or player.is_sleeping:
+		return
+	fuel = maxf(0.0, fuel - delta)
+	flicker += delta
+	var draft := sin(flicker * 13.7) * 0.09 + sin(flicker * 5.3) * 0.13
+	flame = lerpf(flame, smoothstep(0.0, 16.0, fuel), 1.0 - exp(-3.0 * delta))
+	if fire_light:
+		fire_light.light_energy = (2.4 + draft) * flame
+		fire_light.light_color = Color(1.0, 0.22, 0.055).lerp(Color(1.0, 0.57, 0.25), flame)
+	if fire_sfx:
+		fire_sfx.volume_db = fire_db - 27.0 * (1.0 - flame)
+	if fuel <= 0.0:
+		is_lit = false
+		if fire_light:
+			fire_light.visible = false
+		if fire_sfx:
+			fire_sfx.stop()
+		player.shift.fire_out()

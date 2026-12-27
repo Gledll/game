@@ -138,17 +138,8 @@ func _ready():
 
 	update_ui()
 	play_anim(anim_idle)
-	get_tree().create_timer(2.0, false).timeout.connect(func():
-		var lines : Array[String] = [
-			"Андрей, приём. Это диспетчер с Кордона-1. Смена твоя началась.",
-			"Сегодня по плану обход южной просеки — проверь фотоловушку, вчера там датчик сработал."
-		]
-		var clips : Array[AudioStream] = [
-			preload("res://res/sound/radio/d1_1.mp3"),
-			preload("res://res/sound/radio/d1_2.mp3")
-		]
-		play_radio_message("Диспетчер «Кордон-1»", lines, clips)
-	)
+	shift = preload("res://watch_shift.gd").new()
+	add_child(shift)
 	if sfx_day_amb:
 		sfx_day_amb.finished.connect(func(): sfx_day_amb.play())
 	if sfx_night_amb:
@@ -158,7 +149,7 @@ func _ready():
 func set_quest(day: int, text: String, target_node_name: String):
 	current_day = day
 	current_quest_text = text
-	signal_status = "СВЯЗЬ: ОК" if day <= 2 else "СВЯЗЬ: НЕТ"
+	
 	if target_node_name != "":
 		quest_target = get_parent().find_child(target_node_name, true, false)
 	else:
@@ -207,7 +198,7 @@ func update_ui():
 	var rec_dot = "●" if (t.second % 2 == 0) else "○"
 	
 	# На основном экране камеры — только реальный водяной знак Axon Body 3
-	ui.text = rec_dot + " REC   AXON BODY 3   X6039841A\n2026-12-21   " + time_str + " +0300"
+	ui.text = rec_dot + " ЗАПИСЬ   КОРДОН-1\n" + str(20 + current_day) + " декабря   [T] КПК"
 	
 	# А вся информация лесника выводится прямо на 3D-экран КПК в руке!
 	if pda_screen:
@@ -222,7 +213,7 @@ func update_ui():
 			
 		pda_screen.text = (
 			"СМЕНА №" + str(current_day) + "   |   " + time_str + "\n" +
-			"РАДИОКАНАЛ: " + sig_icon + " " + ("АКТИВЕН" if current_day <= 2 else "ПОТЕРЯН") + "\n" +
+			"РАДИОКАНАЛ: " + sig_icon + " " + signal_status + "\n" +
 			"━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n" +
 			"АКТИВНАЯ ЗАДАЧА:\n" +
 			"▸ " + current_quest_text + dist_str + "\n" +
@@ -258,6 +249,9 @@ func _unhandled_input(event):
 	if is_sleeping:
 		return
 
+	if shift.stage == shift.Stage.FINISHED and event is InputEventKey and event.pressed and event.keycode == KEY_ENTER:
+		get_tree().reload_current_scene()
+		return
 	if event is InputEventMouseMotion:
 		var dx = event.relative.x * sens
 		var dy = event.relative.y * sens
@@ -268,6 +262,9 @@ func _unhandled_input(event):
 		head_rot_x = clamp(head_rot_x - dy, -1.35, 1.35)
 
 	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode in [KEY_F, KEY_V] and begin_interaction(event.keycode):
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_F:
 			if not is_checking_ammo:
 				light.visible = not light.visible
@@ -412,6 +409,16 @@ func close_photo():
 @onready var radio_static : AudioStreamPlayer = find_child("RadioStatic", true, false)
 
 func play_radio_message(sender: String, lines: Array[String], clips: Array[AudioStream] = []):
+	messages.append([sender, lines, clips])
+	if radio_busy:
+		return
+	radio_busy = true
+	while not messages.is_empty():
+		var item = messages.pop_front()
+		await _transmit(item[0], item[1], item[2])
+	radio_busy = false
+
+func _transmit(sender: String, lines: Array[String], clips: Array[AudioStream]):
 	var canvas = get_parent().find_child("CanvasLayer", true, false)
 	if not canvas:
 		return
@@ -445,7 +452,7 @@ func play_radio_message(sender: String, lines: Array[String], clips: Array[Audio
 	box.add_child(vbox)
 
 	var header = Label.new()
-	header.text = "((•)) ВХОДЯЩИЙ ЭФИР  |  " + sender.to_upper()
+	header.text = sender.to_upper()
 	header.add_theme_color_override("font_color", Color(0.35, 0.95, 0.52))
 	header.add_theme_font_size_override("font_size", 14)
 	vbox.add_child(header)
@@ -460,7 +467,7 @@ func play_radio_message(sender: String, lines: Array[String], clips: Array[Audio
 	box.modulate.a = 0.0
 	canvas.add_child(box)
 
-	if radio_static and radio_static.stream:
+	if radio_static and radio_static.stream and not sender.contains("про себя") and not sender.contains("Записка"):
 		radio_static.play()
 
 	var tw_in = box.create_tween()
@@ -498,7 +505,7 @@ func play_radio_message(sender: String, lines: Array[String], clips: Array[Audio
 		else:
 			await get_tree().create_timer(2.2, false).timeout
 
-	if radio_static and radio_static.stream:
+	if radio_static and radio_static.stream and not sender.contains("про себя") and not sender.contains("Записка"):
 		radio_static.play()
 
 	if is_instance_valid(box):
@@ -619,7 +626,7 @@ func shoot():
 		)
 		var pellet_dir = (shoot_forward + spread).normalized()
 		var query = PhysicsRayQueryParameters3D.create(shoot_origin, shoot_origin + pellet_dir * 45.0)
-		query.exclude = [self]
+		query.exclude = [get_rid()]
 		var result = space_state.intersect_ray(query)
 		
 		if result:
@@ -1405,3 +1412,30 @@ func create_pause_menu(canvas: Node):
 	vbox.add_child(quit_btn)
 
 	canvas.add_child(pause_panel)
+
+
+@onready var hud = get_parent().get_node("CanvasLayer")
+var shift
+var radio_busy := false
+var messages := []
+var cold := 0.0
+var fear := 0.0
+
+func begin_interaction(key):
+	return not get_tree().paused and shift != null and shift.begin(key)
+
+func startle(amount: float):
+	fear = amount
+	cam.rotation.z += amount * 0.06
+
+func knock(day: int, last: bool):
+	var sound := AudioStreamPlayer.new()
+	sound.stream = sfx_step.stream if last else sfx_empty.stream
+	sound.pitch_scale = 0.6 if last else (1.6 if day == 1 else 0.85)
+	sound.process_mode = Node.PROCESS_MODE_PAUSABLE
+	add_child(sound)
+	sound.finished.connect(sound.queue_free)
+	if sound.stream:
+		sound.play()
+	else:
+		sound.queue_free()

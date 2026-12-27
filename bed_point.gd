@@ -1,39 +1,9 @@
-extends Area3D
+extends "res://post_point.gd"
 
-var player_in_zone : bool = false
-var is_sleeping_here : bool = false
-
-@onready var player = get_parent().find_child("Player", true, false)
-@onready var env = get_parent().find_child("WorldEnvironment", true, false)
-
-func _ready():
-	body_entered.connect(_on_body_entered)
-	body_exited.connect(_on_body_exited)
-
-func _on_body_entered(body):
-	if body == player and not is_sleeping_here and player.quest_target == self:
-		player_in_zone = true
-		if player.prompt_label:
-			player.prompt_label.text = "[F] Лечь спать"
-			player.prompt_label.visible = true
-
-func _on_body_exited(body):
-	if body == player:
-		player_in_zone = false
-		if player.prompt_label:
-			player.prompt_label.visible = false
-
-func _unhandled_input(event):
-	if is_sleeping_here or not player_in_zone:
-		return
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F:
-		is_sleeping_here = true
-		if player.prompt_label:
-			player.prompt_label.visible = false
-		get_viewport().set_input_as_handled()
-		start_sleep_cinematic()
+var is_sleeping_here := false
 
 func start_sleep_cinematic():
+	is_sleeping_here = true
 	if "is_sleeping" in player:
 		player.is_sleeping = true
 	if player.has_method("close_pda"):
@@ -99,23 +69,8 @@ func start_sleep_cinematic():
 	tw3.tween_property(bot_lid, "position:y", vp_size.y - half_h, 0.65)
 	await tw3.finished
 
-	# 3. Утро Дня 2, печь тухнет
-	if env and "time_of_day" in env:
-		env.time_of_day = 0.38
-		env.auto_time = false
-		env.day_duration_sec = 180.0
-
-	var stove = get_parent().find_child("StovePoint", true, false)
-	if stove:
-		if "is_lit" in stove:
-			stove.is_lit = false
-		var fl = stove.find_child("FireLight", true, false)
-		var fs = stove.find_child("FireSound", true, false)
-		if fl: fl.visible = false
-		if fs: fs.stop()
-
-	player.set_quest(2, "День 2: Возьми дробовик\nиз оружейного шкафа", "GunLocker")
-	await get_tree().create_timer(2.2).timeout
+	player.shift.next_morning()
+	await get_tree().create_timer(2.2, false).timeout
 
 	# 4. Утреннее пробуждение: открываем веки, встаём на ноги и достаём оружие обратно
 	if hand:
@@ -139,15 +94,4 @@ func start_sleep_cinematic():
 		player.is_sleeping = false
 	is_sleeping_here = false
 	
-	if player.has_method("play_radio_message"):
-		var lines : Array[String] = [
-			"Андрей, подъём! Слышишь меня? Приём!",
-			"Ночью снова сработала сигнализация, теперь уже на северной вышке. Наверное, браконьеры забрели.",
-			"Сходи проверь периметр, пока светло. И ружьё с собой возьми, на всякий случай. Конец связи."
-		]
-		var clips : Array[AudioStream] = [
-			preload("res://res/sound/radio/d2_1.mp3"),
-			preload("res://res/sound/radio/d2_2.mp3"),
-			preload("res://res/sound/radio/d2_3.mp3")
-		]
-		player.play_radio_message("Диспетчер «Кордон-1»", lines, clips)
+	player.shift.wake()
